@@ -1,0 +1,107 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ipfs
+      POSTGRES_USER: ipfs
+      POSTGRES_PASSWORD: ipfs
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ipfs -d ipfs"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  registry:
+    build:
+      context: .
+      dockerfile: Dockerfile.registry
+    environment:
+      DATABASE_URL: postgresql://ipfs:ipfs@postgres:5432/ipfs
+      PEER_LEASE_SECONDS: 45
+    ports:
+      - "8010:8010"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  ipfs-node-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.node
+    environment:
+      NODE_ID: node-1
+      NODE_URL: http://ipfs-node-1:8000
+      DATABASE_URL: postgresql://ipfs:ipfs@postgres:5432/ipfs
+      REGISTRY_URL: http://registry:8010
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ipfs-node-2:
+    build:
+      context: .
+      dockerfile: Dockerfile.node
+    environment:
+      NODE_ID: node-2
+      NODE_URL: http://ipfs-node-2:8000
+      DATABASE_URL: postgresql://ipfs:ipfs@postgres:5432/ipfs
+      REGISTRY_URL: http://registry:8010
+    ports:
+      - "8002:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Optional new replica. Start it at any time with the command in README.md.
+  ipfs-node-3:
+    profiles: ["extra-replica"]
+    build:
+      context: .
+      dockerfile: Dockerfile.node
+    environment:
+      NODE_ID: node-3
+      NODE_URL: http://ipfs-node-3:8000
+      DATABASE_URL: postgresql://ipfs:ipfs@postgres:5432/ipfs
+      REGISTRY_URL: http://registry:8010
+    ports:
+      - "8003:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    restart: unless-stopped
+
+  uploader:
+    build:
+      context: .
+      dockerfile: Dockerfile.uploader
+    environment:
+      IPFS_NODE_URL: http://ipfs-node-1:8000
+    ports:
+      - "8001:8001"
+    depends_on:
+      - ipfs-node-1
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
